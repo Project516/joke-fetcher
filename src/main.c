@@ -1,12 +1,73 @@
 #include "parse.h"
 #include "utils.h"
 #include <curl/curl.h>
+#include <string.h>
+#include <strings.h>
 
-int main(void) {
+static void print_usage(FILE *stream, const char *program) {
+  fprintf(stream,
+          "Usage: %s [OPTIONS]\n\n"
+          "Run without options to choose interactively.\n\n"
+          "Options:\n"
+          "  --category CATEGORY  Set joke category (default: Any)\n"
+          "                       Categories: Any, Programming, Misc, Dark, "
+          "Pun, Spooky, Christmas\n"
+          "  --offensive          Enable offensive jokes (off by default)\n"
+          "  -h, --help           Show this help message\n",
+          program);
+}
+
+static const char *find_category(const char *name) {
+  static const char *const categories[] = {
+      "Any", "Programming", "Misc", "Dark", "Pun", "Spooky", "Christmas"};
+
+  for (size_t i = 0; i < sizeof(categories) / sizeof(categories[0]); i++) {
+    if (strcasecmp(name, categories[i]) == 0) {
+      return categories[i];
+    }
+  }
+  return NULL;
+}
+
+int main(int argc, char *argv[]) {
 
   printVersion();
-  // turn off offensive jokes by default
+
   int offensive = 0;
+  const char *category = "Any";
+
+  if (argc <= 1) {
+    category = return_category();
+    if (category == NULL) {
+      return 1;
+    }
+    offensive = isOffensive();
+  }
+
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--offensive") == 0) {
+      offensive = 1;
+    } else if (strcmp(argv[i], "--category") == 0) {
+      if (i + 1 >= argc || argv[i + 1][0] == '-' || argv[i + 1][0] == '\0') {
+        fprintf(stderr, "Error: --category requires a value.\n\n");
+        print_usage(stderr, argv[0]);
+        return 1;
+      }
+      category = find_category(argv[++i]);
+      if (category == NULL) {
+        fprintf(stderr, "Error: unknown category '%s'.\n\n", argv[i]);
+        print_usage(stderr, argv[0]);
+        return 1;
+      }
+    } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+      print_usage(stdout, argv[0]);
+      return 0;
+    } else {
+      fprintf(stderr, "Error: unknown option '%s'.\n\n", argv[i]);
+      print_usage(stderr, argv[0]);
+      return 1;
+    }
+  }
 
   char *joke = NULL;
   int ret = 1;
@@ -25,17 +86,10 @@ int main(void) {
   // url
   char url[512];
   const char *base = "https://v2.jokeapi.dev/joke/";
-  const char *category = return_category();
-  if (category == NULL) {
-    goto cleanup;
-  }
-
-  // blacklist option
   const char *blacklist =
       "?blacklistFlags=nsfw,religious,political,racist,sexist,explicit";
-  offensive = isOffensive();
+
   if (offensive == 0) {
-    // build url to pass to curl
     snprintf(url, sizeof(url), "%s%s%s", base, category, blacklist);
   } else {
     snprintf(url, sizeof(url), "%s%s", base, category);
